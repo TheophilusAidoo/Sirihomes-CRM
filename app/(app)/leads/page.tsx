@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Plus, Upload } from "lucide-react";
+import { Plus } from "lucide-react";
 import { requireUser, can } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getLookups } from "@/lib/lookups";
@@ -7,6 +7,7 @@ import { listLeads } from "@/lib/q/leads";
 import { PageHeader, Pagination } from "@/components/server";
 import { FilterBar, ExportMenu } from "@/components/client/filters";
 import { LeadsTable } from "@/components/client/leads-table";
+import { ImportLeadsButton } from "@/components/client/import-leads";
 import { EmptyState } from "@/components/empty";
 import { PRIORITIES, TIMELINES } from "@/lib/constants";
 import { paging, type SP } from "@/lib/qs";
@@ -26,7 +27,11 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <PageHeader title="Lead List" subtitle={`${total.toLocaleString()} leads · showing ${scope}`} crumbs={[{ label: "Lead Management" }, { label: "Lead List" }]}
-        actions={<>{can(me, "leads.export", "leads.view_all") && <ExportMenu report="leads" />}{can(me, "leads.create") && <Link href="/leads/new" className="inline-flex h-10 items-center gap-2 rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-brand-700"><Plus className="h-4 w-4" />Add Lead</Link>}</>} />
+        actions={<>
+          {can(me, "leads.export", "leads.view_all") && <ExportMenu report="leads" />}
+          {can(me, "leads.create") && <ImportLeadsButton canAssign={can(me, "leads.assign")} />}
+          {can(me, "leads.create") && <Link href="/leads/new" className="inline-flex h-10 items-center gap-2 rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-brand-700"><Plus className="h-4 w-4" />Add Lead</Link>}
+        </>} />
       <div className="card mb-4 p-4">
         <FilterBar date dateDefault="all" placeholder="Search name, phone, email, lead ID or property…" filters={[
           { key: "status", label: "Status", options: lk.statuses.map((s) => ({ value: s.key, label: s.name })) },

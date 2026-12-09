@@ -119,7 +119,7 @@ export const REPORTS: Record<string, Report> = {
       const rows = await employeePerformance(tx, r, 500, emp(sp));
       return { rows: rows.map((x: any) => ({ ...x, _href: `/employees/${x.id}` })), total: rows.length,
         cols: [{ key: "full_name", label: "Employee" }, { key: "assigned", label: "Assigned", type: "num" }, { key: "calls", label: "Calls", type: "num" }, { key: "connected", label: "Connected", type: "num" }, { key: "interested", label: "Interested", type: "num" },
-          { key: "qualified", label: "Qualified", type: "num" }, { key: "meetings_done", label: "Meetings", type: "num" }, { key: "won", label: "Won", type: "num" }, { key: "conversion", label: "Conversion", type: "pct" }, { key: "fu_rate", label: "Follow-up Completion", type: "pct" }, { key: "revenue", label: "Revenue", type: "money" }] };
+          { key: "qualified", label: "Qualified", type: "num" }, { key: "meetings_done", label: "Meetings", type: "num" }, { key: "won", label: "Won", type: "num" }, { key: "conversion_rate", label: "Conversion", type: "pct" }, { key: "fu_rate", label: "Follow-up Completion", type: "pct" }, { key: "revenue", label: "Revenue", type: "money" }] };
     },
   },
   conversion: {

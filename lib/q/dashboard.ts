@@ -110,7 +110,7 @@ export async function employeePerformance(tx: Tx, r: { from: string | null; to: 
     select emp.*, coalesce(a.assigned,0) assigned, coalesce(c.calls,0) calls, coalesce(c.connected,0) connected, coalesce(c.interested,0) interested, coalesce(c.talk,0) talk,
       coalesce(q.qualified,0) qualified, coalesce(m.meetings,0) meetings, coalesce(m.meetings_done,0) meetings_done, coalesce(w.won,0) won,
       coalesce(f.fu_done,0) fu_done, coalesce(f.fu_due,0) fu_due, coalesce(s.revenue,0) revenue,
-      case when coalesce(a.assigned,0) > 0 then round(coalesce(w.won,0) * 100 / a.assigned, 1) else 0 end conversion,
+      case when coalesce(a.assigned,0) > 0 then round(coalesce(w.won,0) * 100 / a.assigned, 1) else 0 end as conversion_rate,
       case when coalesce(f.fu_due,0) > 0 then round(coalesce(f.fu_done,0) * 100 / f.fu_due, 1) else 0 end fu_rate
     from emp left join c on c.employee_id = emp.id left join a on a.employee_id = emp.id left join q on q.employee_id = emp.id left join m on m.employee_id = emp.id
       left join w on w.employee_id = emp.id left join f on f.employee_id = emp.id left join s on s.employee_id = emp.id

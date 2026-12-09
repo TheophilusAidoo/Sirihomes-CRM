@@ -8,6 +8,7 @@ import { logActivity, diff, notify } from "@/lib/activity";
 import { normalizePhone } from "@/lib/utils";
 import { assignLeads, distribute, setLeadStatus, statusId, refreshNextFollowUp } from "@/lib/leads-core";
 import { getLookups } from "@/lib/lookups";
+import { parseLeadImportFile } from "@/lib/import-leads";
 import { randomUUID } from "crypto";
 
 const optNum = z.preprocess((v) => (v === undefined || v === "" ? undefined : Number(String(v).replace(/,/g, ""))), z.number({ invalid_type_error: "Must be a number" }).nonnegative().max(1e12).optional());
@@ -272,4 +273,90 @@ export async function setAvailabilityAction(employeeId: string, available: boole
     const me = await actionUser("leads.assign");
     return db(me, (tx) => tx`update employees set is_available = ${available} where id = ${employeeId}`);
   }, "Availability updated");
+}
+
+const phoneOk = (p: string) => phoneRe.test(p);
+const emailOk = (e: string) => !e || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+
+/** Bulk-import leads from an Excel (.xlsx) or CSV upload. */
+export async function importLeadsAction(fd: FormData) {
+  return run(async () => {
+    const me = await actionUser("leads.create");
+    const file = fd.get("file");
+    if (!(file instanceof File) || !file.size) throw new UserError("Choose an Excel (.xlsx) or CSV file to upload.");
+    const assignMode = String(fd.get("assign_mode") || "auto"); // auto | me | pool
+    const parsed = await parseLeadImportFile(file).catch((e) => { throw new UserError(e.message); });
+    if (!parsed.rows.length) throw new UserError("No lead rows found in the file.");
+    if (parsed.rows.length > 2000) throw new UserError("Import is limited to 2,000 leads at a time.");
+    const s = await getSettings();
+    return db(me, async (tx) => {
+      const [sources, statuses, types, agents] = await Promise.all([
+        tx`select id, name from lead_sources where is_active = 1`,
+        tx`select id, name, \`key\` from lead_statuses where is_active = 1`,
+        tx`select id, name from property_types where is_active = 1`,
+        can(me, "leads.assign") ? tx`select e.id, e.full_name from employees e join user_roles u on u.employee_id = e.id where e.deleted_at is null and e.status in ('active','on_leave')` : Promise.resolve([] as any[]),
+      ]);
+      const byName = <T extends { id: any; name: string }>(list: T[], name?: string) => {
+        if (!name) return undefined;
+        const n = name.toLowerCase().trim();
+        return list.find((x) => x.name.toLowerCase() === n) ?? list.find((x) => x.name.toLowerCase().includes(n) || n.includes(x.name.toLowerCase()));
+      };
+      const freshId = await statusId(tx, "fresh");
+      const seen = new Set<string>();
+      const errors: { row: number; reason: string }[] = [];
+      const toCreate: { row: typeof parsed.rows[number]; status_id: number; source_id?: number; property_type_id?: number; assigned?: string | null }[] = [];
+
+      for (const r of parsed.rows) {
+        if (!r.client_name || r.client_name.length < 2) { errors.push({ row: r.row, reason: "Client name is required" }); continue; }
+        if (!r.phone || !phoneOk(r.phone)) { errors.push({ row: r.row, reason: "Valid phone number is required" }); continue; }
+        if (!r.phone_normalized) { errors.push({ row: r.row, reason: "Phone number is invalid" }); continue; }
+        if (r.email && !emailOk(r.email)) { errors.push({ row: r.row, reason: "Invalid email" }); continue; }
+        if (seen.has(r.phone_normalized)) { errors.push({ row: r.row, reason: "Duplicate phone in this file" }); continue; }
+        seen.add(r.phone_normalized);
+        const dupe = await tx`select lead_code from leads where phone_normalized = ${r.phone_normalized} and deleted_at is null limit 1`;
+        if (dupe.length) { errors.push({ row: r.row, reason: `Phone already exists (${dupe[0].lead_code})` }); continue; }
+        const status = byName(statuses, r.status);
+        const source = byName(sources, r.source);
+        const ptype = byName(types, r.property_type);
+        let assigned: string | null | undefined;
+        if (assignMode === "me") assigned = me.employeeId;
+        else if (assignMode === "pool") assigned = null;
+        else if (r.assigned_to && can(me, "leads.assign")) {
+          const ag = agents.find((a: any) => a.full_name.toLowerCase() === r.assigned_to!.toLowerCase())
+            ?? agents.find((a: any) => a.full_name.toLowerCase().includes(r.assigned_to!.toLowerCase()));
+          assigned = ag?.id ?? undefined;
+        }
+        if (assigned === undefined && !can(me, "leads.assign")) assigned = me.employeeId;
+        toCreate.push({ row: r, status_id: status?.id ?? freshId, source_id: source?.id, property_type_id: ptype?.id, assigned });
+      }
+
+      let created = 0;
+      const createdIds: string[] = [];
+      for (const item of toCreate) {
+        const r = item.row;
+        await tx`update sequences set value = last_insert_id(value + 1) where name = 'lead_code'`;
+        const [{ n }] = await tx`select last_insert_id() n`;
+        const id = randomUUID();
+        await tx`insert into leads ${tx({
+          id, lead_code: `TLP-${n}`, client_name: r.client_name.slice(0, 120), phone: r.phone.slice(0, 30), phone_normalized: r.phone_normalized,
+          email: r.email?.slice(0, 160) || null, country: r.country?.slice(0, 80) || null,
+          interested_property: r.interested_property?.slice(0, 160) || null, property_type_id: item.property_type_id ?? null,
+          budget_min: r.budget_min ?? null, budget_max: r.budget_max ?? null, buying_timeline: r.buying_timeline ?? null,
+          source_id: item.source_id ?? null, status_id: item.status_id, priority: r.priority,
+          assigned_to: null, notes: r.notes?.slice(0, 4000) || null, created_by: me.employeeId, custom_data: tx.json({}),
+        } as any)}`;
+        await logActivity(tx, me, { entity: "lead", entityId: id, leadId: id, action: "created", description: "Lead imported from spreadsheet", meta: { import_row: r.row, file: file.name } });
+        if (item.assigned) await assignLeads(tx, me, [{ leadId: id, to: item.assigned }], "import");
+        else if (item.assigned === undefined && s.assignment?.auto_assign_new) createdIds.push(id);
+        created++;
+      }
+      if (createdIds.length && s.assignment?.auto_assign_new) {
+        const plan = await distribute(tx, createdIds, s.assignment.method ?? "round_robin").catch(() => []);
+        if (plan.length) await assignLeads(tx, me, plan, "auto");
+      }
+      await logActivity(tx, me, { entity: "leads", action: "imported", description: `Imported ${created} lead(s) from ${file.name}`, meta: { created, errors: errors.length, file: file.name } });
+      revalidatePath("/leads"); revalidatePath("/dashboard");
+      return { created, skipped: errors.length, errors: errors.slice(0, 50), empty: parsed.skippedEmpty };
+    });
+  }, "Leads imported");
 }

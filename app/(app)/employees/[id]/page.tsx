@@ -77,7 +77,7 @@ export default async function EmployeeProfile({ params, searchParams }: { params
             <StatCard label="Qualified Leads" value={p.qualified ?? 0} icon={BadgeCheck} tone="purple" hint={r.label} />
             <StatCard label="Meetings Completed" value={p.meetings_done ?? 0} icon={CalendarCheck2} tone="blue" hint={r.label} />
             <StatCard label="Won Leads" value={p.won ?? 0} icon={Trophy} tone="green" hint={p.revenue ? fmtMoney(p.revenue, lk.currency, true) : r.label} />
-            <StatCard label="Conversion Rate" value={`${p.conversion ?? 0}%`} icon={Percent} tone="amber" hint="won / assigned" />
+            <StatCard label="Conversion Rate" value={`${p.conversion_rate ?? 0}%`} icon={Percent} tone="amber" hint="won / assigned" />
             <StatCard label="Follow-up Completion" value={`${p.fu_rate ?? 0}%`} icon={ListChecks} tone="pink" hint={`${p.fu_done ?? 0} of ${p.fu_due ?? 0} due`} />
             <StatCard label="Days Present" value={d.attSum.present} icon={CalendarDays} tone="teal" hint={`${d.attSum.late} late · ${d.attSum.avg_hours}h avg`} />
           </div>
